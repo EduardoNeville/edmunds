@@ -1,115 +1,56 @@
-# Edmunds (`edmunds`) — reverse-engineering brief
+# edmunds — hosted server brief
 
-Generated 2026-12-14 from `~/projects/openoid/data/catalog.json` and
-`data/harvest/details.jsonl`. Everything below was measured from this host; re-verify before trusting it.
+Brief v1, 2026-12-15. Hosted service `edmunds` on phalanx, registered at `https://gateway.openoid.eduardoneville.com` as provider `edmunds`.
 
-## What the paid listing sells
+## Identity
+- provider id: `edmunds`
+- directory: `~/projects/openoid-servers/edmunds`
+- display name: Edmunds (free stand-in)
+- replaces: the paid `edmunds` catalog listing (3 endpoints, $0.01/call, x402)
+- category: automotive
 
-New and used car inventory search by make, model, year and location, with specifications and pricing.
+## Agent metadata
+- keywords: car makes, car make list, vehicle specs, vin specs, edmunds, car inventory, used car search, new car search, nhtsa vpic, vehicle trim, model year, car models, make and model
+- aliases: edmunds api, car makes list, vehicle identification number, nhtsa vehicle specs, inventory search
+- not_for: no live inventory listings, prices, MSRP, dealer stock, mileage, financing or vehicle history; no dealer details; no Edmunds trim/style catalog beyond VIN decode
 
-- catalog: **3 endpoints**, `access: x402`, billed x402 on eip155:8453, eip155:143
-- price range: 0.01 – 0.01 USD per call
-- the marketplace documents it at `https://parse.bot/marketplace/edmunds-com-api` — a generated scraper page, not an API
+## Endpoints
+3 endpoints, canonical ids `<provider>--<operation>` (`edmunds--<operation>`; operation is the repo handler id lowercased with `-` mapped to `_`). Example: `edmunds--get_vehicle_details`. Repo ids match the canonical ids here, so no raw-id alias is needed (the gateway still accepts normalized spellings that resolve to the same ids).
 
-## The origin
+Table generated from `handler.mjs`:
 
-- base URLs: `https://www.edmunds.com`
-- wall: none — /api/vehicle/v3 answers
-
-| url | measured 2026-12-14 | note |
+| canonical id | name | one-line |
 |---|---|---|
-| `https://www.edmunds.com/api/vehicle/v3/tesla/model-3/year/2024/styles` | 200 application/json 2B | {} — route exists, needs the right shape |
-| `https://www.edmunds.com/robots.txt` | 200 text/plain AkamaiNetStorage | 201 disallows |
+| `edmunds--get_makes` | List makes | Car makes from NHTSA vPIC (195 passenger-car makes), each with a display name and an Edmunds-style niceName slug. |
+| `edmunds--get_vehicle_details` | Get vehicle detail | Decode a VIN to typed specs: make, model, model year, trim, body class, engine, transmission, drive type and plant, from the public NHTSA vPIC decoder. |
+| `edmunds--search_inventory` | Search inventory | Search Edmunds inventory near a ZIP code. |
 
-## What the workspace already verified
+## Runtime contract
+- `PORT` env (server defaults 8787; container sets 8080 explicitly); bind `0.0.0.0` via `HOST` (default `0.0.0.0`)
+- `GET /health` → `{"ok":true,"provider":"edmunds","endpoints":3}`
+- `GET /openapi.json` → OpenAPI 3.1.0: `/health`, `/v1/run` with the endpoint enum, `components.schemas` per row
+- `POST /v1/run` `{"endpoint":"edmunds--<operation>","input":{…}}` → `{"ok":true,"endpoint","data"}` or `{"ok":false,"error":{"code","message"}}`; status 400 `invalid_input` (including malformed JSON), 404 `not_found`/unknown endpoint, 413 body over 64 KiB (`invalid_input`), 429 `rate_limited`, 502 `fetch_failure`/`upstream_*`, 500 otherwise
+- upstream timeout 25 s, response body cap 2 MB; 5-minute in-process memo keyed by upstream URL; one upstream request per handler call (`search_inventory` makes no upstream request)
 
-- verdict: **none** — Vehicle specs, inventory search, pricing, makes/models/trims
-- no-route reason: Edmunds API requires partnership. Public inventory search blocked.
-- `keyless` NHTSA Vehicle Makes API — https://vpic.nhtsa.dot.gov/api/vehicles/GetMakesForVehicleType/car (200, 18152B) Authoritative make list (195 makes).
-- `keyless` NHTSA VIN Decoder — https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVin/ (200, 11831B) Decode VIN to model/trim/engine. No pricing.
+## Upstream
+- keyless NHTSA vPIC API: `https://vpic.nhtsa.dot.gov/api/vehicles/GetMakesForVehicleType/car?format=json` and `https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVinValues/{vin}?format=json`
+- sends `User-Agent: OpenoidBot/0.1 (+https://openoid.eduardoneville.com; free edmunds stand-in)`
+- Edmunds' `robots.txt` disallows `/api/` and `/inventory/srp.html?*` for `*`, Edmunds HTML pages answer 403 to an honest bot (Akamai), and the Inventory API is partner-only, so no Edmunds page is scraped and no browser is impersonated; NHTSA public data terms apply, no resale
+- quirks: NHTSA lists ~195 makes (ALL CAPS) against Edmunds' 69; the Edmunds-style `niceName` slug is generated here, not scraped; VIN not-found semantics are NHTSA's (an undecodable VIN is `not_found`); vPIC's `0` and `Not Applicable` placeholders are dropped; `search_inventory` requires `zip` in the handler even though the published schema has no `required` list (missing/wrong `zip` returns `invalid_input`), and returns an empty typed page (`listings: []`, `total: 0`, `source: "unavailable"`, `note`) because no keyless listings source exists
 
-## The specification you must reproduce
+## Secrets
+None. Keyless.
 
-### `edmunds--~get_makes`
-- **List makes** — `GET /get_makes`
-- price: $0.0100 (fixed), category `automotive`, tags `data`
-- Retrieves the full list of car makes available in Edmunds used car inventory. Each make includes a display name and a URL-friendly slug (niceName). The list includes both current and discontinued brands (69 total). No pagination or filtering — returns all makes in a single response.
-- input spec (ODP, verbatim):
-```json
-{
- "queryParams": {
-  "additionalProperties": true,
-  "type": "object",
-  "properties": {}
- }
-}
-```
-### `edmunds--~get_vehicle_details`
-- **Get vehicle detail** — `GET /get_vehicle_details`
-- price: $0.0100 (fixed), category `automotive`, tags `data`
-- Get detailed information for a specific vehicle listing by its VIN. Returns pricing, specs, vehicle history, and dealer information. Searches across used, new, and CPO inventory. Returns input_not_found if the VIN is not currently listed.
-- input spec (ODP, verbatim):
-```json
-{
- "queryParams": {
-  "additionalProperties": false,
-  "type": "object",
-  "properties": {
-   "vin": {
-    "description": "17-character Vehicle Identification Number.",
-    "type": "string"
-   }
-  },
-  "required": [
-   "vin"
-  ]
- }
-}
-```
-### `edmunds--~search_inventory`
-- **Search inventory** — `GET /search_inventory`
-- price: $0.0100 (fixed), category `automotive`, tags `data`
-- Search Edmunds used or new car inventory near a US ZIP code, optionally narrowed by make, model, model year, trim and a search radius in miles. Each call makes one request (one results page) and returns one page of up to 21 listings; pass page to continue while has_more is true (page defaults to 1). total is the site's count of matching vehicles for the whole search, count is the number of listings in this page. Each listing carries VIN, price, mileage, specs, deal rating, vehicle history and the selling dealer with its distance in miles from the ZIP. Results are in the site's default Best Match order. A ZIP the site cannot resolve returns input_not_found; a search with no matches returns an empty listings array.
-- input spec (ODP, verbatim):
-```json
-{
- "queryParams": {
-  "additionalProperties": false,
-  "type": "object",
-  "properties": {
-   "zip": {
-    "description": "5-digit US ZIP code the search is centered on; dealer distances are measured from it.",
-    "type": "string"
-   },
-   "condition": {
-    "description": "Vehicle condition: used or new.",
-    "type": "string"
-   },
-   "trim": {
-    "description": "Trim level name as shown on the site's listings (one shape: Long Range). Matched by the site; a trim the model does not have yields an empty result.",
-    "type": "string"
-   },
-   "year": {
-    "description": "Model year (e.g. 2020, 2021).",
-    "type": "string"
-   },
-   "model": {
-    "description": "Car model niceName slug (e.g. civic, camry, 3-series).",
-    "type": "string"
-   },
-   "page": {
-    "description": "1-based results page number; each page holds up to 21 listings.",
-    "type": "integer"
-   },
-   "radius": {
-    "description": "Search radius in miles around the ZIP. When omitted the site applies its own default radius.",
-    "type": "integer"
-   },
-   "make": {
-    "description": "Car make niceName slug (e.g. honda, toyota, bmw). Use values from get_makes endpoint.",
-    "type": "string"
-   }
-  }
- }
-}
-```
+## Hosting
+- compose service `edmunds` in `openoid-gateway/deploy/docker-compose.yml` (project `openoid-gateway`), internal port 8080, `HOST=0.0.0.0`, `PORT=8080`, healthcheck `/health`
+- image `ghcr.io/eduardoneville/openoid-servers:${OPENOID_GW_TAG:-latest}`, `restart: unless-stopped`, 192 MiB RAM / 0.5 CPU cap
+- backend URL `http://edmunds:8080` on `openoid-gw-net`; gateway route `https://gateway.openoid.eduardoneville.com` (`/v1/run`, `/mcp`), keyless
+- update: pull the new image tag and recreate the service with `docker compose -f deploy/docker-compose.yml up -d edmunds`
+
+## Verification
+- `node test/smoke.mjs` → live NHTSA plus local HTTP front, prints `36 ok` and exits 0
+- contract check: `/health` reports 3 endpoints; `/openapi.json` documents `POST /v1/run` and 3 component schemas; `POST /v1/run` with `{"endpoint":"edmunds--get_vehicle_details","input":{"vin":"1HGCM82633A004352"}}` returns `data.vin === "1HGCM82633A004352"` and `data.source === "nhtsa-vpic"`
+- the gateway registers the provider from `/health` + `/openapi.json`; both pass before deploy
+
+## Pointers
+`UPSTREAM.md` (reverse-engineering brief, input specs), `README.md` (run it, measured gaps vs paid), `AGENTS.md` (rules for editing this repo).
