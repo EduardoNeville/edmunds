@@ -1,0 +1,66 @@
+// Shared fetch/error helpers, copied down from openoid's src/tools.mjs so this
+// repo runs standalone. Only the parts the handlers need: every upstream here is
+// a fixed, documented JSON API, so there is no caller-supplied URL to SSRF-guard.
+export class ToolError extends Error {
+  constructor(code, message, details) {
+    super(message);
+    this.code = code;
+    this.details = details;
+  }
+}
+
+export const UA = 'OpenoidBot/0.1 (+https://openoid.eduardoneville.com; free edmunds stand-in)';
+
+const MAX_BYTES = 2_000_000;
+const cache = new Map();
+
+// Memoised so a smoke test (or a client paging a list) does not re-hit a public
+// endpoint that asks for no key and publishes no quota.
+export async function getJson(url, { ttlMs = 300_000, timeoutMs = 25_000, maxBytes = MAX_BYTES } = {}) {
+  const hit = cache.get(url);
+  if (hit && Date.now() - hit.at < ttlMs) return hit.value;
+
+  const res = await fetch(url, {
+    headers: { 'user-agent': UA, accept: 'application/json' },
+    signal: AbortSignal.timeout(timeoutMs),
+  }).catch((err) => {
+    throw new ToolError('fetch_failure', `${err.name}: ${err.message}`);
+  });
+
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > maxBytes) throw new ToolError('upstream_error', `upstream body exceeds ${maxBytes} bytes`);
+
+  // A non-2xx body is never data.
+  if (res.status >= 400) {
+    const head = buf.toString('utf8').replace(/\s+/g, ' ').trim().slice(0, 200);
+    const code = res.status === 404 ? 'not_found'
+      : res.status === 429 ? 'rate_limited'
+      : res.status === 401 || res.status === 403 ? 'upstream_forbidden'
+      : 'upstream_error';
+    throw new ToolError(code, `upstream responded ${res.status}${head ? `: ${head}` : ''}`, { status: res.status, body: head });
+  }
+
+  let value;
+  try {
+    value = JSON.parse(buf.toString('utf8'));
+  } catch {
+    throw new ToolError('upstream_invalid', 'upstream returned a non-JSON body');
+  }
+  cache.set(url, { at: Date.now(), value });
+  return value;
+}
+
+// Edmunds-style URL slug: "Mercedes-Benz" -> "mercedes-benz".
+export const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+export const clean = (v) => {
+  const s = v == null ? '' : String(v).trim();
+  return s === '' || s === 'Not Applicable' ? null : s;
+};
+
+export const num = (v) => {
+  const s = clean(v);
+  if (s === null) return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+};
