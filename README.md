@@ -29,7 +29,7 @@ curl -s localhost:8787/v1/run -H 'content-type: application/json' \
 
 `GET /health` → `{"ok":true,"provider":"edmunds","endpoints":3}`; `GET /openapi.json` describes the endpoints. Errors are `{"ok":false,"error":{"code","message"}}`: `invalid_input` (400), `not_found`/unknown endpoint (404), body over 64 KiB (413), `rate_limited` (429), `fetch_failure`/`upstream_*` (502), other (500).
 
-Source calls are one request per handler call against `https://vpic.nhtsa.dot.gov/api/` (makes and `DecodeVinValues`), memoised in `lib.mjs` for 5 minutes, with a descriptive `User-Agent`: `OpenoidBot/0.1 (+https://openoid.eduardoneville.com; free edmunds stand-in)`. Inventory search makes no upstream request by design.
+Source calls are one request per handler call against `https://vpic.nhtsa.dot.gov/api/` (makes and `DecodeVinValues`), memoised in `lib.mjs` for 5 minutes, with a descriptive `User-Agent`: `OpenoidBot/0.1 (+https://openoid.eduardoneville.com; free edmunds stand-in)`. Upstream fetches time out at 20 s, handlers have a 22 s deadline (under the gateway's 25 s ceiling), and the 2 MB response cap is enforced while streaming. Inventory search makes no upstream request by design.
 
 ## Missing versus the paid version
 
