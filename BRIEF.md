@@ -1,6 +1,6 @@
 # edmunds — hosted server brief
 
-Brief v1, 2026-12-15. Hosted service `edmunds` on phalanx, registered at `https://gateway.openoid.eduardoneville.com` as provider `edmunds`.
+Brief v1, 2026-12-15. Hosted service `edmunds` on phalanx, registered at `https://gateway.openoid.dev` as provider `edmunds`.
 
 ## Identity
 - provider id: `edmunds`
@@ -34,9 +34,9 @@ Table generated from `handler.mjs`:
 
 ## Upstream
 - keyless NHTSA vPIC API: `https://vpic.nhtsa.dot.gov/api/vehicles/GetMakesForVehicleType/car?format=json` and `https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVinValues/{vin}?format=json`
-- sends `User-Agent: OpenoidBot/0.1 (+https://openoid.eduardoneville.com; free edmunds stand-in)`
+- sends `User-Agent: OpenoidBot/0.1 (+https://openoid.dev; free edmunds stand-in)`
 - Edmunds' `robots.txt` disallows `/api/` and `/inventory/srp.html?*` for `*`, Edmunds HTML pages answer 403 to an honest bot (Akamai), and the Inventory API is partner-only, so no Edmunds page is scraped and no browser is impersonated; NHTSA public data terms apply, no resale
-- quirks: NHTSA lists ~195 makes (ALL CAPS) against Edmunds' 69; the Edmunds-style `niceName` slug is generated here, not scraped; VIN not-found semantics are NHTSA's (an undecodable VIN is `not_found`); vPIC's `0` and `Not Applicable` placeholders are dropped; `search_inventory` requires `zip` in the handler even though the published schema has no `required` list (missing/wrong `zip` returns `invalid_input`), and returns an empty typed page (`listings: []`, `total: 0`, `source: "unavailable"`, `note`) because no keyless listings source exists
+- quirks: NHTSA lists ~195 makes (ALL CAPS) against Edmunds' 69; the Edmunds-style `niceName` slug is generated here, not scraped; VIN not-found semantics are NHTSA's (an undecodable VIN is `not_found`); vPIC's empty and `Not Applicable` placeholders are dropped (numbers parse as numbers, including 0); `search_inventory` requires `zip` in the handler even though the published schema has no `required` list (missing/wrong `zip` returns `invalid_input`), and returns an empty typed page (`listings: []`, `total: 0`, `source: "unavailable"`, `note`) because no keyless listings source exists
 
 ## Secrets
 None. Keyless.
@@ -44,8 +44,8 @@ None. Keyless.
 ## Hosting
 - compose service `edmunds` in `openoid-gateway/deploy/docker-compose.yml` (project `openoid-gateway`), internal port 8080, `HOST=0.0.0.0`, `PORT=8080`, healthcheck `/health`
 - image `ghcr.io/eduardoneville/openoid-servers:${OPENOID_GW_TAG:-latest}`, `restart: unless-stopped`, 192 MiB RAM / 0.5 CPU cap
-- backend URL `http://edmunds:8080` on `openoid-gw-net`; gateway route `https://gateway.openoid.eduardoneville.com` (`/v1/run`, `/mcp`), keyless
-- update: pull the new image tag and recreate the service with `docker compose -f deploy/docker-compose.yml up -d edmunds`
+- backend URL `http://edmunds:8080` on `openoid-gw-net`; gateway route `https://gateway.openoid.dev` (`/v1/run`, `/mcp`), keyless
+- update: `openoid-gateway/.github/workflows/deploy.yml` builds the shared `openoid-servers` image locally on phalanx with tag `sha-<commit>` (no registry push/pull) and recreates the service; manual roll/update with `OPENOID_GW_TAG=<tag> docker compose -f deploy/docker-compose.yml up -d edmunds`
 
 ## Verification
 - `node test/smoke.mjs` → live NHTSA plus local HTTP front, prints `36 ok` and exits 0
