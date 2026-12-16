@@ -12,42 +12,61 @@ export class ToolError extends Error {
 export const UA = 'OpenoidBot/0.1 (+https://openoid.eduardoneville.com; free edmunds stand-in)';
 
 const MAX_BYTES = 2_000_000;
+const MAX_CACHE_ENTRIES = 100;
 const cache = new Map();
+const inflight = new Map();
 
 // Memoised so a smoke test (or a client paging a list) does not re-hit a public
-// endpoint that asks for no key and publishes no quota.
+// endpoint that asks for no key and publishes no quota. Bounded LRU (Map
+// insertion order) plus single-flight: concurrent misses for one URL share a
+// fetch, and errors are never cached.
 export async function getJson(url, { ttlMs = 300_000, timeoutMs = 25_000, maxBytes = MAX_BYTES } = {}) {
   const hit = cache.get(url);
-  if (hit && Date.now() - hit.at < ttlMs) return hit.value;
-
-  const res = await fetch(url, {
-    headers: { 'user-agent': UA, accept: 'application/json' },
-    signal: AbortSignal.timeout(timeoutMs),
-  }).catch((err) => {
-    throw new ToolError('fetch_failure', `${err.name}: ${err.message}`);
-  });
-
-  const buf = Buffer.from(await res.arrayBuffer());
-  if (buf.length > maxBytes) throw new ToolError('upstream_error', `upstream body exceeds ${maxBytes} bytes`);
-
-  // A non-2xx body is never data.
-  if (res.status >= 400) {
-    const head = buf.toString('utf8').replace(/\s+/g, ' ').trim().slice(0, 200);
-    const code = res.status === 404 ? 'not_found'
-      : res.status === 429 ? 'rate_limited'
-      : res.status === 401 || res.status === 403 ? 'upstream_forbidden'
-      : 'upstream_error';
-    throw new ToolError(code, `upstream responded ${res.status}${head ? `: ${head}` : ''}`, { status: res.status, body: head });
+  if (hit) {
+    if (Date.now() - hit.at >= ttlMs) {
+      cache.delete(url);
+    } else {
+      cache.delete(url);
+      cache.set(url, hit);
+      return hit.value;
+    }
   }
+  if (inflight.has(url)) return inflight.get(url);
 
-  let value;
-  try {
-    value = JSON.parse(buf.toString('utf8'));
-  } catch {
-    throw new ToolError('upstream_invalid', 'upstream returned a non-JSON body');
-  }
-  cache.set(url, { at: Date.now(), value });
-  return value;
+  const pending = (async () => {
+    const res = await fetch(url, {
+      headers: { 'user-agent': UA, accept: 'application/json' },
+      signal: AbortSignal.timeout(timeoutMs),
+    }).catch((err) => {
+      throw new ToolError('fetch_failure', `${err.name}: ${err.message}`);
+    });
+
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > maxBytes) throw new ToolError('upstream_error', `upstream body exceeds ${maxBytes} bytes`);
+
+    // A non-2xx body is never data.
+    if (res.status >= 400) {
+      const head = buf.toString('utf8').replace(/\s+/g, ' ').trim().slice(0, 200);
+      const code = res.status === 404 ? 'not_found'
+        : res.status === 429 ? 'rate_limited'
+        : res.status === 401 || res.status === 403 ? 'upstream_forbidden'
+        : 'upstream_error';
+      throw new ToolError(code, `upstream responded ${res.status}${head ? `: ${head}` : ''}`, { status: res.status, body: head });
+    }
+
+    let value;
+    try {
+      value = JSON.parse(buf.toString('utf8'));
+    } catch {
+      throw new ToolError('upstream_invalid', 'upstream returned a non-JSON body');
+    }
+    cache.set(url, { at: Date.now(), value });
+    while (cache.size > MAX_CACHE_ENTRIES) cache.delete(cache.keys().next().value);
+    return value;
+  })().finally(() => inflight.delete(url));
+
+  inflight.set(url, pending);
+  return pending;
 }
 
 // Edmunds-style URL slug: "Mercedes-Benz" -> "mercedes-benz".
