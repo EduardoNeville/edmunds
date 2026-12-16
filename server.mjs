@@ -2,9 +2,10 @@
 import { createServer as createHttpServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { PROVIDER, ENDPOINTS, HANDLERS } from './handler.mjs';
+import { ToolError } from './lib.mjs';
 
 const MAX_BODY = 64 * 1024;
-const PORT = Number(process.env.PORT) || 8787;
+const PORT = Number(process.env.PORT ?? 8787);
 const HOST = process.env.HOST || '0.0.0.0';
 
 const STATUS = { invalid_input: 400, not_found: 404, rate_limited: 429, fetch_failure: 502 };
@@ -47,6 +48,10 @@ function openapi() {
             200: { description: '{ ok: true, endpoint, data }' },
             400: { description: 'invalid input or malformed JSON' },
             404: { description: 'unknown endpoint' },
+            413: { description: 'body over 64 KiB (invalid_input)' },
+            429: { description: 'rate_limited' },
+            502: { description: 'fetch_failure or upstream_*' },
+            500: { description: 'internal_error' },
           },
         },
       },
@@ -65,17 +70,27 @@ function readBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
+    let settled = false;
     req.on('data', (chunk) => {
+      if (settled) return;
       size += chunk.length;
       if (size > MAX_BODY) {
+        settled = true;
         reject(Object.assign(new Error('body exceeds 64 KB'), { status: 413 }));
-        req.destroy();
+        req.resume();
         return;
       }
       chunks.push(chunk);
     });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-    req.on('error', reject);
+    req.on('end', () => {
+      if (!settled) resolve(Buffer.concat(chunks).toString('utf8'));
+    });
+    req.on('error', (err) => {
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+    });
   });
 }
 
@@ -97,17 +112,28 @@ export function createServer() {
         });
       }
 
-      const endpoint = payload?.endpoint;
+      if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
+        return send(res, 400, { ok: false, error: { code: 'invalid_input', message: 'body must be a JSON object' } });
+      }
+
+      const endpoint = payload.endpoint;
       const handler = HANDLERS[endpoint];
       if (typeof endpoint !== 'string' || !handler) {
         return send(res, 404, { ok: false, error: { code: 'not_found', message: `unknown endpoint: ${endpoint}` } });
       }
 
+      if (payload.input != null && (typeof payload.input !== 'object' || Array.isArray(payload.input))) {
+        return send(res, 400, { ok: false, error: { code: 'invalid_input', message: 'input must be a JSON object' } });
+      }
+
       const data = await handler(payload.input ?? {});
       return send(res, 200, { ok: true, endpoint, data });
     } catch (err) {
-      const code = err.code || 'internal_error';
-      return send(res, statusFor(code), { ok: false, error: { code, message: err.message || String(err) } });
+      if (err instanceof ToolError) {
+        return send(res, statusFor(err.code), { ok: false, error: { code: err.code, message: err.message } });
+      }
+      console.error('handler error:', err);
+      return send(res, 500, { ok: false, error: { code: 'internal_error', message: 'internal error' } });
     }
   });
 }
