@@ -9,7 +9,7 @@ export class ToolError extends Error {
   }
 }
 
-export const UA = 'OpenoidBot/0.1 (+https://openoid.eduardoneville.com; free edmunds stand-in)';
+export const UA = 'OpenoidBot/0.1 (+https://openoid.dev; free edmunds stand-in)';
 
 const MAX_BYTES = 2_000_000;
 const cache = new Map();
