@@ -30,7 +30,7 @@ Table generated from `handler.mjs`:
 - `GET /health` → `{"ok":true,"provider":"edmunds","endpoints":3}`
 - `GET /openapi.json` → OpenAPI 3.1.0: `/health`, `/v1/run` with the endpoint enum, `components.schemas` per row
 - `POST /v1/run` `{"endpoint":"edmunds--<operation>","input":{…}}` → `{"ok":true,"endpoint","data"}` or `{"ok":false,"error":{"code","message"}}`; status 400 `invalid_input` (including malformed or non-object JSON and non-object `input`), 404 `not_found`/unknown endpoint, 413 body over 64 KiB (`invalid_input`), 429 `rate_limited`, 502 `fetch_failure`/`upstream_*`, 500 otherwise
-- upstream fetch timeout 20 s, handler deadline 22 s (safely under the gateway 25 s request timeout), response body cap 2 MB enforced while streaming; 5-minute in-process memo keyed by upstream URL; one upstream request per handler call (`search_inventory` makes no upstream request)
+- upstream fetch timeout 20 s, handler deadline 22 s (safely under the gateway 25 s request timeout), response body cap 2 MB enforced while streaming; 5-minute bounded LRU in-process memo (100 keys, single-flight) keyed by upstream URL; at most one upstream request per handler call (concurrent calls for the same URL share one fetch; `search_inventory` makes no upstream request)
 
 ## Upstream
 - keyless NHTSA vPIC API: `https://vpic.nhtsa.dot.gov/api/vehicles/GetMakesForVehicleType/car?format=json` and `https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVinValues/{vin}?format=json`
