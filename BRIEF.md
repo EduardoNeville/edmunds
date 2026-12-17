@@ -29,7 +29,7 @@ Table generated from `handler.mjs`:
 - `PORT` env (server defaults 8787; container sets 8080 explicitly); bind `0.0.0.0` via `HOST` (default `0.0.0.0`)
 - `GET /health` → `{"ok":true,"provider":"edmunds","endpoints":3}`
 - `GET /openapi.json` → OpenAPI 3.1.0: `/health`, `/v1/run` with the endpoint enum, `components.schemas` per row
-- `POST /v1/run` `{"endpoint":"edmunds--<operation>","input":{…}}` → `{"ok":true,"endpoint","data"}` or `{"ok":false,"error":{"code","message"}}`; status 400 `invalid_input` (including malformed JSON), 404 `not_found`/unknown endpoint, 413 body over 64 KiB (`invalid_input`), 429 `rate_limited`, 502 `fetch_failure`/`upstream_*`, 500 otherwise
+- `POST /v1/run` `{"endpoint":"edmunds--<operation>","input":{…}}` → `{"ok":true,"endpoint","data"}` or `{"ok":false,"error":{"code","message"}}`; status 400 `invalid_input` (including malformed or non-object JSON and non-object `input`), 404 `not_found`/unknown endpoint, 413 body over 64 KiB (`invalid_input`), 429 `rate_limited`, 502 `fetch_failure`/`upstream_*`, 500 otherwise
 - upstream timeout 25 s, response body cap 2 MB; 5-minute in-process memo keyed by upstream URL; one upstream request per handler call (`search_inventory` makes no upstream request)
 
 ## Upstream
@@ -48,7 +48,7 @@ None. Keyless.
 - update: `openoid-gateway/.github/workflows/deploy.yml` builds the shared `openoid-servers` image locally on phalanx with tag `sha-<commit>` (no registry push/pull) and recreates the service; manual roll/update with `OPENOID_GW_TAG=<tag> docker compose -f deploy/docker-compose.yml up -d edmunds`
 
 ## Verification
-- `node test/smoke.mjs` → live NHTSA plus local HTTP front, prints `36 ok` and exits 0
+- `node test/smoke.mjs` → live NHTSA plus local HTTP front, prints `51 ok` and exits 0
 - contract check: `/health` reports 3 endpoints; `/openapi.json` documents `POST /v1/run` and 3 component schemas; `POST /v1/run` with `{"endpoint":"edmunds--get_vehicle_details","input":{"vin":"1HGCM82633A004352"}}` returns `data.vin === "1HGCM82633A004352"` and `data.source === "nhtsa-vpic"`
 - the gateway registers the provider from `/health` + `/openapi.json`; both pass before deploy
 

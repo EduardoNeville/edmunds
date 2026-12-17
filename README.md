@@ -18,7 +18,7 @@ Node 22, no dependencies, nothing to install.
 
 ```sh
 npm start        # node server.mjs — listens on $PORT or 8787
-npm test         # node test/smoke.mjs — live calls to NHTSA, prints "36 ok"
+npm test         # node test/smoke.mjs — live calls to NHTSA, prints "51 ok"
 ```
 
 ```sh

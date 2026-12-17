@@ -19,7 +19,9 @@ const str = (v) => {
 };
 
 const int = (v, bad, min, max) => {
-  if (v == null || String(v).trim() === '') return null;
+  if (v == null) return null;
+  if (typeof v === 'boolean' || typeof v === 'object') throw new ToolError('invalid_input', bad);
+  if (String(v).trim() === '') return null;
   const n = Number(v);
   if (!Number.isInteger(n) || n < min || n > max) throw new ToolError('invalid_input', bad);
   return n;
