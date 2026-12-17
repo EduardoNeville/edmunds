@@ -4,6 +4,8 @@ import { pathToFileURL } from 'node:url';
 import { PROVIDER, ENDPOINTS, HANDLERS } from './handler.mjs';
 import { ToolError } from './lib.mjs';
 
+// Safely under the gateway's 25 s request timeout.
+export const HANDLER_TIMEOUT_MS = 22_000;
 const MAX_BODY = 64 * 1024;
 const PORT = Number(process.env.PORT ?? 8787);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -94,6 +96,19 @@ function readBody(req) {
   });
 }
 
+async function runHandler(handler, input) {
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new ToolError('upstream_timeout', 'handler timed out after 22 s')), HANDLER_TIMEOUT_MS);
+    timer.unref();
+  });
+  try {
+    return await Promise.race([handler(input), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function createServer() {
   return createHttpServer(async (req, res) => {
     const { pathname } = new URL(req.url, 'http://localhost');
@@ -126,7 +141,7 @@ export function createServer() {
         return send(res, 400, { ok: false, error: { code: 'invalid_input', message: 'input must be a JSON object' } });
       }
 
-      const data = await handler(payload.input ?? {});
+      const data = await runHandler(handler, payload.input ?? {});
       return send(res, 200, { ok: true, endpoint, data });
     } catch (err) {
       if (err instanceof ToolError) {

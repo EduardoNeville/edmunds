@@ -4,6 +4,7 @@ This repo is a hosted Openoid stand-in server, not a from-scratch build. Facts l
 
 ## Commands
 - `node --check handler.mjs server.mjs lib.mjs` and `node --check endpoints/*.mjs`
+- `node test/budget.mjs` — offline timeout/budget checks; must exit 0 and print `budget ok`
 - `node test/smoke.mjs` — live NHTSA + local HTTP front smoke test; must exit 0 and print `51 ok`
 - contract check on a running server: `GET /health`, `GET /openapi.json`, one `POST /v1/run` fixture (see `BRIEF.md`)
 
@@ -15,7 +16,7 @@ This repo is a hosted Openoid stand-in server, not a from-scratch build. Facts l
 
 ## Rules
 - Node 22 built-ins only; zero npm dependencies; no install step.
-- Keep the 5-minute in-process memo, 25 s upstream timeout and 2 MB response cap; never return raw HTML or invent missing fields.
+- Keep the 5-minute in-process memo, 20 s upstream timeout, 22 s handler timeout and 2 MB response cap enforced while streaming; never return raw HTML or invent missing fields.
 - Keep the input parameter names from `UPSTREAM.md`; update `BRIEF.md`'s generated endpoint table and metadata when an endpoint is added or described differently.
 - `search_inventory` stays an honest empty page (no keyless listings source exists); do not add partner-keyed sources.
 - Do not edit gateway or sibling-repo files from here.
