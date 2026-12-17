@@ -9,8 +9,10 @@ export class ToolError extends Error {
   }
 }
 
-export const UA = 'OpenoidBot/0.1 (+https://openoid.eduardoneville.com; free edmunds stand-in)';
+export const UA = 'OpenoidBot/0.1 (+https://openoid.dev; free edmunds stand-in)';
 
+// Stays well under the gateway's 25 s request timeout, which aborts with 504.
+export const UPSTREAM_TIMEOUT_MS = 20_000;
 const MAX_BYTES = 2_000_000;
 const MAX_CACHE_ENTRIES = 100;
 const cache = new Map();
@@ -20,7 +22,7 @@ const inflight = new Map();
 // endpoint that asks for no key and publishes no quota. Bounded LRU (Map
 // insertion order) plus single-flight: concurrent misses for one URL share a
 // fetch, and errors are never cached.
-export async function getJson(url, { ttlMs = 300_000, timeoutMs = 25_000, maxBytes = MAX_BYTES } = {}) {
+export async function getJson(url, { ttlMs = 300_000, timeoutMs = UPSTREAM_TIMEOUT_MS, maxBytes = MAX_BYTES } = {}) {
   const hit = cache.get(url);
   if (hit) {
     if (Date.now() - hit.at >= ttlMs) {
@@ -41,8 +43,20 @@ export async function getJson(url, { ttlMs = 300_000, timeoutMs = 25_000, maxByt
       throw new ToolError('fetch_failure', `${err.name}: ${err.message}`);
     });
 
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length > maxBytes) throw new ToolError('upstream_error', `upstream body exceeds ${maxBytes} bytes`);
+    let buf;
+    try {
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of res.body ?? []) {
+        size += chunk.length;
+        if (size > maxBytes) throw new ToolError('upstream_error', `upstream body exceeds ${maxBytes} bytes`);
+        chunks.push(Buffer.from(chunk));
+      }
+      buf = Buffer.concat(chunks);
+    } catch (err) {
+      if (err instanceof ToolError) throw err;
+      throw new ToolError('fetch_failure', `${err.name}: ${err.message}`);
+    }
 
     // A non-2xx body is never data.
     if (res.status >= 400) {

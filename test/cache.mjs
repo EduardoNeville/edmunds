@@ -13,10 +13,13 @@ const stub = (handler) => {
   };
 };
 
-const jsonResponse = (url) => ({
-  status: 200,
-  arrayBuffer: async () => Buffer.from(JSON.stringify({ url })),
-});
+const jsonResponse = (url) => {
+  const chunk = Buffer.from(JSON.stringify({ url }));
+  return {
+    status: 200,
+    body: (async function* () { yield chunk; })(),
+  };
+};
 
 stub(jsonResponse);
 
