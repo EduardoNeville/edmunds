@@ -70,6 +70,8 @@ await check('search inventory', async () => {
   ok(d.page === 1 && d.source === 'unavailable', `page ${d.page} source ${d.source}`);
   ok(typeof d.note === 'string' && d.note.length > 0, 'note must explain the gap');
   await expectCode(() => searchInventory({ zip: 'abc' }), 'invalid_input');
+  await expectCode(() => searchInventory({ zip: '90210', page: true }), 'invalid_input');
+  await expectCode(() => searchInventory({ zip: '90210', radius: true }), 'invalid_input');
   const p2 = await searchInventory({ zip: '90210', page: 2, condition: 'used' });
   ok(p2.page === 2 && p2.filters?.condition === 'used', 'page and condition must echo back');
 });
@@ -85,21 +87,77 @@ await check('server', async () => {
   const srv = createServer();
   await new Promise((resolve) => srv.listen(0, resolve));
   const base = `http://127.0.0.1:${srv.address().port}`;
-  const post = (body) =>
+  const raw = (body) =>
     fetch(`${base}/v1/run`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
+      body,
     });
+  const post = (body) => raw(JSON.stringify(body));
   try {
     const health = await fetch(`${base}/health`).then((r) => r.json());
     ok(health.ok === true && health.provider === 'edmunds' && health.endpoints === 3, `health ${JSON.stringify(health)}`);
+
+    const specRes = await fetch(`${base}/openapi.json`);
+    ok(specRes.status === 200, `openapi status ${specRes.status}`);
+    const spec = await specRes.json();
+    ok(spec.openapi === '3.1.0', `openapi ${spec.openapi}`);
+    ok(Boolean(spec.paths?.['/health']) && Boolean(spec.paths?.['/v1/run']), 'openapi paths missing');
+    const enumIds = spec.paths?.['/v1/run']?.post?.requestBody?.content?.['application/json']?.schema?.properties?.endpoint?.enum;
+    ok(Array.isArray(enumIds) && enumIds.length === 3 && ENDPOINTS.every((e) => enumIds.includes(e.id)), `endpoint enum ${JSON.stringify(enumIds)}`);
+    ok(Object.keys(spec.components?.schemas ?? {}).length === 3, 'components.schemas must have 3 entries');
 
     const run = await post({ endpoint: 'edmunds--get_makes' }).then((r) => r.json());
     ok(run.ok === true && run.data?.count >= 150, `run ${JSON.stringify(run).slice(0, 120)}`);
 
     const missing = await post({ endpoint: 'edmunds--nope' });
     ok(missing.status === 404 && (await missing.json()).ok === false, `unknown endpoint status ${missing.status}`);
+
+    const vinRes = await post({ endpoint: 'edmunds--get_vehicle_details', input: { vin: '1HGCM82633A004352' } });
+    ok(vinRes.status === 200, `vehicle details status ${vinRes.status}`);
+    const vin = await vinRes.json();
+    ok(
+      vin.ok === true && vin.data?.vin === '1HGCM82633A004352' && vin.data?.source === 'nhtsa-vpic',
+      `vehicle details ${JSON.stringify(vin).slice(0, 120)}`,
+    );
+
+    const malformed = await raw('{');
+    ok(
+      malformed.status === 400 && (await malformed.json()).error?.code === 'invalid_input',
+      `malformed JSON status ${malformed.status}`,
+    );
+
+    const nonObject = await raw('[]');
+    ok(
+      nonObject.status === 400 && (await nonObject.json()).error?.code === 'invalid_input',
+      `non-object JSON status ${nonObject.status}`,
+    );
+
+    const badInput = await post({ endpoint: 'edmunds--get_makes', input: [] });
+    ok(
+      badInput.status === 400 && (await badInput.json()).error?.code === 'invalid_input',
+      `non-object input status ${badInput.status}`,
+    );
+
+    const oversize = await raw(JSON.stringify({ endpoint: 'edmunds--get_makes', input: { pad: 'x'.repeat(70 * 1024) } }));
+    ok(
+      oversize.status === 413 && (await oversize.json()).error?.code === 'invalid_input',
+      `oversize status ${oversize.status}`,
+    );
+
+    const badVin = await post({ endpoint: 'edmunds--get_vehicle_details', input: { vin: 'not-a-vin' } });
+    ok(
+      badVin.status === 400 && (await badVin.json()).error?.code === 'invalid_input',
+      `invalid VIN status ${badVin.status}`,
+    );
+
+    const invRes = await post({ endpoint: 'edmunds--search_inventory', input: { zip: '90210' } });
+    const inv = await invRes.json();
+    ok(
+      invRes.status === 200 && inv.ok === true && Array.isArray(inv.data?.listings) && inv.data.listings.length === 0 &&
+        inv.data?.source === 'unavailable',
+      `inventory ${JSON.stringify(inv).slice(0, 120)}`,
+    );
   } finally {
     await new Promise((resolve) => srv.close(resolve));
   }

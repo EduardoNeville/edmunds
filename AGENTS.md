@@ -5,7 +5,7 @@ This repo is a hosted Openoid stand-in server, not a from-scratch build. Facts l
 ## Commands
 - `node --check handler.mjs server.mjs lib.mjs` and `node --check endpoints/*.mjs`
 - `node test/budget.mjs` — offline timeout/budget checks; must exit 0 and print `budget ok`
-- `node test/smoke.mjs` — live NHTSA + local HTTP front smoke test; must exit 0 and print `36 ok`
+- `node test/smoke.mjs` — live NHTSA + local HTTP front smoke test; must exit 0 and print `51 ok`
 - contract check on a running server: `GET /health`, `GET /openapi.json`, one `POST /v1/run` fixture (see `BRIEF.md`)
 
 ## Never change
@@ -22,4 +22,4 @@ This repo is a hosted Openoid stand-in server, not a from-scratch build. Facts l
 - Do not edit gateway or sibling-repo files from here.
 
 ## Done means
-- `node --check` clean, `node test/smoke.mjs` exits 0 with `36 ok`, `BRIEF.md` still accurate, and a clean commit (no stray artifacts).
+- `node --check` clean, `node test/smoke.mjs` exits 0 with `51 ok`, `BRIEF.md` still accurate, and a clean commit (no stray artifacts).

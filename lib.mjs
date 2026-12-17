@@ -9,7 +9,7 @@ export class ToolError extends Error {
   }
 }
 
-export const UA = 'OpenoidBot/0.1 (+https://openoid.eduardoneville.com; free edmunds stand-in)';
+export const UA = 'OpenoidBot/0.1 (+https://openoid.dev; free edmunds stand-in)';
 
 // Stays well under the gateway's 25 s request timeout, which aborts with 504.
 export const UPSTREAM_TIMEOUT_MS = 20_000;
